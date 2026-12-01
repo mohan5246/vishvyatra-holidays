@@ -400,29 +400,48 @@
 		var self = this;
 		this.setBusy(true);
 
-		// Interim static site (no server to receive forms): hand the enquiry
-		// over to WhatsApp, with a call option, so no enquiry is lost.
+		// Interim static site (no WordPress server): email the enquiry to the
+		// business through FormSubmit (vy-mail.js). If that fails, hand it over
+		// to WhatsApp, with a call option, so no enquiry is lost.
 		if (!cfg.restUrl) {
-			var lines = ['Website enquiry' + (this.serviceKey ? ' (' + this.serviceKey + ')' : '')];
-			Object.keys(result.values).forEach(function (k) {
-				var v = result.values[k];
-				if (v === '' || v == null || k === 'website') return;
-				lines.push(k.replace(/_/g, ' ') + ': ' + (Array.isArray(v) ? v.join(', ') : v));
+			var service = this.serviceKey && cfg.services && cfg.services[this.serviceKey] ? cfg.services[this.serviceKey].label : (this.serviceKey || '');
+			var fields = {}, lines = ['Website enquiry' + (service ? ' (' + service + ')' : '')];
+			var replyTo = '', who = '';
+			if (service) fields.Service = service;
+			this.schema.fields.forEach(function (f) {
+				var v = result.values[f.name];
+				if (v === '' || v == null || f.name === 'website' || f.type === 'hidden') return;
+				v = Array.isArray(v) ? v.join(', ') : String(v);
+				var label = f.label || f.name.replace(/_/g, ' ');
+				fields[label] = v;
+				lines.push(label + ': ' + v);
+				if (f.type === 'email') replyTo = v;
+				if (!who && /name/i.test(f.name)) who = v;
 			});
-			lines.push('Page: ' + window.location.href.split('#')[0]);
-			var wa = 'https://wa.me/919840090644?text=' + encodeURIComponent(lines.join('\n'));
-			this.body.innerHTML =
-				'<div class="vy-confirm vy-confirm--pending" role="status" tabindex="-1">' +
-				'<h3 class="vy-confirm__title">One more step</h3>' +
-				'<p>Our website is being upgraded, so online forms are paused. Please send these details to us on WhatsApp, or call <a href="tel:+919840090644">+91 98400 90644</a>.</p>' +
-				'<p><a class="vy-btn" href="' + wa + '" target="_blank" rel="noopener">Send on WhatsApp</a></p>' +
-				'<button type="button" class="vy-btn vy-btn--outline">Back to the form</button></div>';
-			var box = this.body.querySelector('.vy-confirm');
-			box.focus();
-			box.querySelector('button').addEventListener('click', function () {
-				self.render();
-				self.focusFirst();
-			});
+			fields.Page = window.location.href.split('#')[0];
+			lines.push('Page: ' + fields.Page);
+			var wa = window.VYMail ? VYMail.waLink(lines) : 'https://wa.me/919840090644?text=' + encodeURIComponent(lines.join('\n'));
+			var show = function (sent) {
+				self.setBusy(false);
+				self.body.innerHTML =
+					'<div class="vy-confirm' + (sent ? '' : ' vy-confirm--pending') + '" role="status" tabindex="-1">' +
+					(sent
+						? '<h3 class="vy-confirm__title">Enquiry sent</h3><p>Thank you. Your enquiry has reached VishvYatra Holidays and our team will contact you soon. For anything urgent, call <a href="tel:+919840090644">+91 98400 90644</a>.</p>'
+						: '<h3 class="vy-confirm__title">One more step</h3><p>We could not send your enquiry just now. Please send these details to us on WhatsApp, or call <a href="tel:+919840090644">+91 98400 90644</a>.</p>' +
+						  '<p><a class="vy-btn" href="' + wa + '" target="_blank" rel="noopener">Send on WhatsApp</a></p>') +
+					'<button type="button" class="vy-btn vy-btn--outline">' + (sent ? 'Send another enquiry' : 'Back to the form') + '</button></div>';
+				var box = self.body.querySelector('.vy-confirm');
+				box.focus();
+				box.querySelector('button').addEventListener('click', function () {
+					self.touched = {};
+					self.render();
+					self.focusFirst();
+				});
+			};
+			if (this.form.elements.website && this.form.elements.website.value) { show(true); return; } // bot trap
+			if (!window.VYMail) { show(false); return; }
+			VYMail.send(fields, 'Website enquiry' + (service ? ': ' + service : '') + (who ? ' (' + who + ')' : ''), replyTo)
+				.then(function () { show(true); }, function () { show(false); });
 			return;
 		}
 
