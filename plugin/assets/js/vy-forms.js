@@ -400,16 +400,29 @@
 		var self = this;
 		this.setBusy(true);
 
-		// Static demo copy (no WordPress server): validate only, send nothing.
+		// Interim static site (no server to receive forms): hand the enquiry
+		// over to WhatsApp, with a call option, so no enquiry is lost.
 		if (!cfg.restUrl) {
-			var ref = 'DEMO-' + cfg.today.replace(/-/g, '').slice(2) + '-' + this.idempotencyKey.slice(0, 5).toUpperCase();
-			setTimeout(function () {
-				self.success({
-					status: 'prepared',
-					reference: ref,
-					message: 'Test copy: your enquiry passed all checks and was prepared, but it has NOT been sent to VishvYatra Holidays. On the live site it will be recorded for the team.'
-				});
-			}, 400);
+			var lines = ['Website enquiry' + (this.serviceKey ? ' (' + this.serviceKey + ')' : '')];
+			Object.keys(result.values).forEach(function (k) {
+				var v = result.values[k];
+				if (v === '' || v == null || k === 'website') return;
+				lines.push(k.replace(/_/g, ' ') + ': ' + (Array.isArray(v) ? v.join(', ') : v));
+			});
+			lines.push('Page: ' + window.location.href.split('#')[0]);
+			var wa = 'https://wa.me/919840090644?text=' + encodeURIComponent(lines.join('\n'));
+			this.body.innerHTML =
+				'<div class="vy-confirm vy-confirm--pending" role="status" tabindex="-1">' +
+				'<h3 class="vy-confirm__title">One more step</h3>' +
+				'<p>Our website is being upgraded, so online forms are paused. Please send these details to us on WhatsApp, or call <a href="tel:+919840090644">+91 98400 90644</a>.</p>' +
+				'<p><a class="vy-btn" href="' + wa + '" target="_blank" rel="noopener">Send on WhatsApp</a></p>' +
+				'<button type="button" class="vy-btn vy-btn--outline">Back to the form</button></div>';
+			var box = this.body.querySelector('.vy-confirm');
+			box.focus();
+			box.querySelector('button').addEventListener('click', function () {
+				self.render();
+				self.focusFirst();
+			});
 			return;
 		}
 
